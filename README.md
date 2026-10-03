@@ -27,7 +27,7 @@ To add a workflow, create `<name>/<name>.js`; `ati ls` picks it up.
 
 ### implement-tickets
 
-Implements a feature's tickets one at a time on a feature branch, then reviews the whole branch. Each ticket gets a fresh agent that follows mattpocock's `/implement` skill.
+Implements a feature's tickets one at a time on a feature branch, reviews the whole branch, fixes the obvious findings once, then reviews again. Each ticket gets a fresh agent that follows mattpocock's `/implement` skill.
 
 **Needs**
 - The `mattpocock-skills` plugin. Setup looks for the `implement` skill in this order: `.claude/skills/` in the project, then `~/.claude/skills/`, then the plugin cache (highest version wins).
@@ -48,6 +48,10 @@ Implements a feature's tickets one at a time on a feature branch, then reviews t
 1. **Setup**: loads the skill text, snapshots the files that already have uncommitted changes (these are never committed), finds the commands, creates or switches to the branch, pins the base commit, lists open tickets with blockers first, and checks that the typecheck and full suite pass.
 2. **Implement**: one agent per ticket, in order. Each one checks the plan first, then follows `/implement` (TDD, tests, a `/code-review` of that ticket, commit), then marks the ticket done.
 3. **Review**: only when every ticket is done. Runs `/code-review` from the base commit to HEAD against the spec. It reports only and changes nothing.
+4. **Fix**: one round, fixing only the obvious findings: a requirement that's missing or wrong with a clear spec line, or a breach of a documented rule. It skips judgement calls, scope creep, anything that needs a spec decision, and anything touching many files. Each fix gets its own commit once the typecheck and full suite pass; a fix that breaks them is reverted and marked skipped.
+5. **Re-review**: if anything was fixed, `/code-review` runs once more. It reports only and never triggers another fix round, so there's no loop.
+
+Result: `results` (per ticket), `review`, `fixes: {fixed: [{finding, commit}], skipped: [{finding, reason}]}`, `finalReview`.
 
 **Stops when**
 - the skill is missing, the commands can't be found, or the baseline is failing (`baseline red`)

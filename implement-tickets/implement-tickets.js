@@ -1,11 +1,13 @@
 export const meta = {
   name: 'implement-tickets',
-  description: 'Implement .scratch/<feature> tickets one by one on a feature branch, then review the whole branch; stop on a plan flaw',
+  description: 'Implement .scratch/<feature> tickets one by one on a feature branch, review the whole branch, fix the obvious findings once, re-review; stop on a plan flaw',
   whenToUse: 'After /to-tickets on a local .scratch tracker. args: {feature: "<slug>", branch?: "<git branch>", base?: "<commit before the first ticket, only needed when asked>", baseBranch?: "<default: origin/HEAD>", typecheck?, testOne?: "<command with <test> placeholder>", testAll?: "<command>"}',
   phases: [
     { title: 'Setup', detail: 'load /implement skill, snapshot local files, find repo commands, create/switch branch, pin base commit, list open tickets in dependency order, check typecheck + full suite are green' },
     { title: 'Implement', detail: 'one fresh agent per ticket, sequential' },
     { title: 'Review', detail: 'branch-wide /code-review since the base commit, report only' },
+    { title: 'Fix', detail: 'one round: fix only the obvious findings, one commit each, revert any fix that breaks the build' },
+    { title: 'Re-review', detail: 'branch-wide /code-review again, report only, never followed by another fix round' },
   ],
 }
 
@@ -54,7 +56,16 @@ const REVIEW_SCHEMA = {
   required: ['standards', 'spec', 'summary'],
 }
 
-const givenOrFind = (name, value, howToFind) =>
+const FIX_SCHEMA = {
+  type: 'object',
+  properties: {
+    fixed: { type: 'array', items: { type: 'object', properties: { finding: { type: 'string' }, commit: { type: 'string' } }, required: ['finding', 'commit'] } },
+    skipped: { type: 'array', items: { type: 'object', properties: { finding: { type: 'string' }, reason: { type: 'string' } }, required: ['finding', 'reason'] } },
+  },
+  required: ['fixed', 'skipped'],
+}
+
+const givenOrFind =(name, value, howToFind) =>
   value ? `   ${name}: use exactly "${value}".` : `   ${name}: ${howToFind}`
 
 phase('Setup')
@@ -96,6 +107,19 @@ log(`skill ${setup.implementSkillPath}, branch ${setup.branch}, base ${setup.bas
 log(`typecheck: ${setup.typecheck || '(none)'} | testOne: ${setup.testOne} | testAll: ${setup.testAll}`)
 
 const localFiles = setup.localFiles?.length ? setup.localFiles.join(', ') : '(none)'
+const commitRules = `atomic, repo commit rules, NO Co-Authored-By or any AI attribution line. Never stage, stash or revert the user's local files: ${localFiles}. Never push.`
+const typecheck = setup.typecheck || 'this stack has no separate typecheck; rely on the tests'
+
+const reviewBranch = (label, phaseTitle) =>
+  agent(
+    `Review all work on the branch "${branch}" with the Skill tool ("mattpocock-skills:code-review"). This is report-only: do not change, stage or commit anything.
+Answers to everything that skill would ask the user:
+- Fixed point: ${setup.base}
+- Spec: ${dir}/spec.md, with the tickets in ${dir}/issues/. There is no docs/agents/issue-tracker.md; do not ask for it.
+- Standards sources: whichever of AGENTS.md, CLAUDE.md, CONTRIBUTING.md and docs/ exist, including uncommitted local ones.
+Return the skill's Standards and Spec sections verbatim and its one-line summary.`,
+    { label, phase: phaseTitle, schema: REVIEW_SCHEMA },
+  )
 
 phase('Implement')
 const results = []
@@ -110,11 +134,11 @@ Step 2, implement with the /implement skill. The Skill tool refuses it (disable-
 ${setup.implementSkill}
 </implement-skill>
 Repo specifics for that procedure:
-- Typecheck: ${setup.typecheck || 'this stack has no separate typecheck; rely on the tests'}.
+- Typecheck: ${typecheck}.
 - Single test: ${setup.testOne} (replace <test>). Full suite: ${setup.testAll}.
 - Seams: the spec's Testing Decisions.
 - /code-review: the fixed point is the HEAD before you started this ticket; the spec is ${dir}/spec.md and the ticket ${ticket} (there is no docs/agents/issue-tracker.md, do not ask for it).
-- Commit: atomic, repo commit rules, NO Co-Authored-By or any AI attribution line. Stage only files you changed for this ticket. Never stage, stash or revert the user's local files: ${localFiles}. Never push.
+- Commit: stage only files you changed for this ticket; ${commitRules}
 After that, set the ticket's Status line to "done" and tick its acceptance criteria (the .scratch file stays uncommitted).
 
 If during step 2 you discover the plan is flawed (same meaning as above), stop, leave the partial work uncommitted, and return "plan_flaw". If you are blocked for any other reason (tests you cannot make pass, broken build), return "failed" with the details.`,
@@ -129,13 +153,29 @@ If during step 2 you discover the plan is flawed (same meaning as above), stop, 
 }
 
 phase('Review')
-const review = await agent(
-  `Review all work on the branch "${branch}" with the Skill tool ("mattpocock-skills:code-review"). This is report-only: do not change, stage or commit anything.
-Answers to everything that skill would ask the user:
-- Fixed point: ${setup.base}
-- Spec: ${dir}/spec.md, with the tickets in ${dir}/issues/. There is no docs/agents/issue-tracker.md; do not ask for it.
-- Standards sources: whichever of AGENTS.md, CLAUDE.md, CONTRIBUTING.md and docs/ exist, including uncommitted local ones.
-Return the skill's Standards and Spec sections verbatim and its one-line summary.`,
-  { label: 'review', phase: 'Review', schema: REVIEW_SCHEMA },
+const review = await reviewBranch('review', 'Review')
+if (!review) return { stopped: 'review', results, error: 'review agent died or was skipped' }
+
+phase('Fix')
+const fixes = await agent(
+  `One fix round for the branch "${branch}" (spec ${dir}/spec.md). Below is a code review of the branch. Fix ONLY the obvious findings; this is the only fix round, nothing re-checks your choices except a final report.
+<review>
+## Standards
+${review.standards}
+## Spec
+${review.spec}
+</review>
+Obvious means one of:
+- a Spec finding that a requirement is missing or wrong, backed by a clear spec line, and the fix stays local
+- a Standards finding that breaks a documented repo rule
+Skip, with the reason: baseline smells / judgement calls, scope creep (removing it is the user's call), anything that needs a decision the spec does not make, anything touching many files. When unsure, skip.
+For each fix, one at a time: make the change, run the typecheck (${typecheck}) and the full suite (${setup.testAll}). Green: commit it alone (${commitRules}). Red: revert only that change and mark it skipped with the failure.
+Return every finding in exactly one of "fixed" (with its commit SHA) or "skipped".`,
+  { label: 'fix', phase: 'Fix', schema: FIX_SCHEMA },
 )
-return { stopped: null, results, review: review ?? { summary: 'review agent died or was skipped' } }
+if (!fixes) return { stopped: 'fix', results, review, error: 'fix agent died or was skipped' }
+log(`fixed ${fixes.fixed.length}, skipped ${fixes.skipped.length}`)
+
+phase('Re-review')
+const finalReview = fixes.fixed.length ? await reviewBranch('re-review', 'Re-review') : review
+return { stopped: null, results, review, fixes, finalReview: finalReview ?? { summary: 're-review agent died or was skipped' } }
