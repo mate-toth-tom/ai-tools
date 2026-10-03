@@ -1,0 +1,57 @@
+# ai-tools
+
+Claude Code workflows, plus `ati`, a small installer that copies them into projects.
+
+## ati
+
+One-time setup, which links `ati` into `~/.local/bin`:
+
+```sh
+./install.sh --link
+```
+
+Run these from the project directory that should get the workflow. That's the directory holding its `.claude/`, which may be a subfolder of the git repo.
+
+| Command | What it does |
+|---|---|
+| `ati` | help |
+| `ati ls` | list available workflows |
+| `ati <workflow>` | copy it into `./.claude/workflows/`; if a different version is already there, show a diff and ask before overwriting |
+| `ati rm <workflow>` | remove it from `./.claude/workflows/`; ask first if it was edited locally |
+
+`ati` copies files rather than symlinking them, so the result is safe to commit. Edit the workflow here, then re-run `ati <workflow>` in each project to update it.
+
+To add a workflow, create `<name>/<name>.js`; `ati ls` picks it up.
+
+## Workflows
+
+### implement-tickets
+
+Implements a feature's tickets one at a time on a feature branch, then reviews the whole branch. Each ticket gets a fresh agent that follows mattpocock's `/implement` skill.
+
+**Needs**
+- The `mattpocock-skills` plugin. Setup looks for the `implement` skill in this order: `.claude/skills/` in the project, then `~/.claude/skills/`, then the plugin cache (highest version wins).
+- `.scratch/<feature>/spec.md` and `.scratch/<feature>/issues/*` (from `/to-spec` and `/to-tickets`); `concerns.md` is optional.
+- Test commands that can be found: put them in `AGENTS.md`/`CLAUDE.md`, or pass them as args. Without them, setup stops instead of guessing.
+
+**Run**: ask Claude to "run the implement-tickets workflow" with args, and watch it with `/workflows`.
+
+| Arg | Default | |
+|---|---|---|
+| `feature` | required | `.scratch/<feature>` slug |
+| `branch` | `feat/<feature>` | created from HEAD if it doesn't exist |
+| `base` | worked out | the commit before the first ticket; only needed when setup asks for it |
+| `baseBranch` | `origin/HEAD` | used to tell whether the branch already has work on it |
+| `typecheck`, `testOne`, `testAll` | found from docs/build files | `testOne` takes a `<test>` placeholder |
+
+**Phases**
+1. **Setup**: loads the skill text, snapshots the files that already have uncommitted changes (these are never committed), finds the commands, creates or switches to the branch, pins the base commit, lists open tickets with blockers first, and checks that the typecheck and full suite pass.
+2. **Implement**: one agent per ticket, in order. Each one checks the plan first, then follows `/implement` (TDD, tests, a `/code-review` of that ticket, commit), then marks the ticket done.
+3. **Review**: only when every ticket is done. Runs `/code-review` from the base commit to HEAD against the spec. It reports only and changes nothing.
+
+**Stops when**
+- the skill is missing, the commands can't be found, or the baseline is failing (`baseline red`)
+- the base commit is ambiguous because the branch already has commits ahead of `baseBranch`; re-run with `args.base`
+- a ticket returns `plan_flaw` (replan, then re-run; tickets marked done are skipped) or `failed`
+
+It never pushes, and never adds AI attribution to commits.

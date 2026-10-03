@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Install an ai-tools workflow into ./.claude/workflows/ of the current directory.
+#   ./install.sh --link   one-time: make "ati" available globally via ~/.local/bin
+#   ati                   help
+set -euo pipefail
+
+tools_dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+
+if [[ "${1:-}" == "--link" ]]; then
+  mkdir -p ~/.local/bin
+  ln -sfn "$tools_dir/install.sh" ~/.local/bin/ati
+  echo "linked ~/.local/bin/ati -> $tools_dir/install.sh"
+  exit 0
+fi
+
+if [[ -z "${1:-}" || "$1" == "-h" || "$1" == "--help" ]]; then
+  cat <<'EOF'
+usage:
+  ati ls          list available workflows
+  ati <workflow>  install it into ./.claude/workflows/ (diff + confirm before overwriting)
+  ati rm <workflow>  remove it from ./.claude/workflows/ (confirm if locally modified)
+  ati --link      make "ati" available globally via ~/.local/bin
+EOF
+  exit 0
+fi
+
+if [[ "$1" == "ls" ]]; then
+  for f in "$tools_dir"/*/; do
+    name="$(basename "$f")"
+    [[ -f "$f/$name.js" ]] && echo "  $name"
+  done
+  exit 0
+fi
+
+if [[ "$1" == "rm" ]]; then
+  [[ -n "${2:-}" ]] || { echo "usage: ati rm <workflow>" >&2; exit 1; }
+  name="$2"
+  src="$tools_dir/$name/$name.js"
+  dest=".claude/workflows/$name.js"
+  [[ -f "$dest" ]] || { echo "$dest not installed" >&2; exit 1; }
+  if ! cmp -s "$src" "$dest"; then
+    diff -u "$src" "$dest" || true
+    read -rp "$dest differs from ai-tools, remove anyway? [y/N] " answer
+    [[ "$answer" == [yY] ]] || { echo "skipped"; exit 0; }
+  fi
+  rm "$dest"
+  echo "removed $dest"
+  exit 0
+fi
+
+name="$1"
+src="$tools_dir/$name/$name.js"
+dest=".claude/workflows/$name.js"
+[[ -f "$src" ]] || { echo "no workflow '$name' (expected $src)" >&2; exit 1; }
+
+if [[ -f "$dest" ]]; then
+  if cmp -s "$src" "$dest"; then
+    echo "$dest is up to date"
+    exit 0
+  fi
+  diff -u "$dest" "$src" || true
+  read -rp "overwrite $dest? [y/N] " answer
+  [[ "$answer" == [yY] ]] || { echo "skipped"; exit 0; }
+fi
+
+mkdir -p .claude/workflows
+cp "$src" "$dest"
+echo "installed $dest"
