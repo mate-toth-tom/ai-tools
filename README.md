@@ -45,16 +45,16 @@ Implements a feature's tickets one at a time on a feature branch, reviews the wh
 | `typecheck`, `testOne`, `testAll` | found from docs/build files | `testOne` takes a `<test>` placeholder |
 
 **Phases**
-1. **Setup**: loads the skill text, snapshots the files that already have uncommitted changes (these are never committed), finds the commands, creates or switches to the branch, pins the base commit, lists open tickets with blockers first, and checks that the typecheck and full suite pass.
-2. **Implement**: one agent per ticket, in order. Each one checks the plan first, then follows `/implement` (TDD, tests, a `/code-review` of that ticket, commit), then marks the ticket done.
+1. **Setup**: loads the skill text, snapshots the files that already have uncommitted changes (these are never committed), finds the commands, creates or switches to the branch, pins the base commit, lists open tickets with blockers first, and runs the typecheck and full suite once to record what's already broken. Pre-existing typecheck errors and failing tests don't block the run: they get a warning in the log and come back as `baselineTypeErrors` / `baselineFailures`. Later phases treat them as known (no new failures allowed, no fixing old ones).
+2. **Implement**: one agent per ticket, in order. Each one checks the plan first, then follows `/implement` (TDD, tests, a `/code-review` of that ticket with its obvious findings fixed, commit), then marks the ticket done.
 3. **Review**: only when every ticket is done. Runs `/code-review` from the base commit to HEAD against the spec. It reports only and changes nothing.
 4. **Fix**: one round, fixing only the obvious findings: a requirement that's missing or wrong with a clear spec line, or a breach of a documented rule. It skips judgement calls, scope creep, anything that needs a spec decision, and anything touching many files. Each fix gets its own commit once the typecheck and full suite pass; a fix that breaks them is reverted and marked skipped.
 5. **Re-review**: if anything was fixed, `/code-review` runs once more. It reports only and never triggers another fix round, so there's no loop.
 
-Result: `results` (per ticket), `review`, `fixes: {fixed: [{finding, commit}], skipped: [{finding, reason}]}`, `finalReview`.
+Result: `baselineTypeErrors`, `baselineFailures` (also on early stops), `results` (per ticket, with a `review` summary), `review`, `fixes: {fixed: [{finding, commit}], skipped: [{finding, reason}]}`, `finalReview`.
 
 **Stops when**
-- the skill is missing, the commands can't be found, or the baseline is failing (`baseline red`)
+- the skill is missing, the commands can't be found, or the typecheck/suite can't run at all (`baseline cannot run`; failing tests alone don't stop it)
 - the base commit is ambiguous because the branch already has commits ahead of `baseBranch`; re-run with `args.base`
 - a ticket returns `plan_flaw` (replan, then re-run; tickets marked done are skipped) or `failed`
 

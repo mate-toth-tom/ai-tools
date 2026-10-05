@@ -3,7 +3,7 @@ export const meta = {
   description: 'Implement .scratch/<feature> tickets one by one on a feature branch, review the whole branch, fix the obvious findings once, re-review; stop on a plan flaw',
   whenToUse: 'After /to-tickets on a local .scratch tracker. args: {feature: "<slug>", branch?: "<git branch>", base?: "<commit before the first ticket, only needed when asked>", baseBranch?: "<default: origin/HEAD>", typecheck?, testOne?: "<command with <test> placeholder>", testAll?: "<command>"}',
   phases: [
-    { title: 'Setup', detail: 'load /implement skill, snapshot local files, find repo commands, create/switch branch, pin base commit, list open tickets in dependency order, check typecheck + full suite are green' },
+    { title: 'Setup', detail: 'load /implement skill, snapshot local files, find repo commands, create/switch branch, pin base commit, list open tickets in dependency order, record typecheck errors + failing tests already on HEAD (reported, never blocking)' },
     { title: 'Implement', detail: 'one fresh agent per ticket, sequential' },
     { title: 'Review', detail: 'branch-wide /code-review since the base commit, report only' },
     { title: 'Fix', detail: 'one round: fix only the obvious findings, one commit each, revert any fix that breaks the build' },
@@ -30,6 +30,8 @@ const SETUP_SCHEMA = {
     implementSkillPath: { type: 'string' },
     implementSkill: { type: 'string', description: 'exact full text of the implement SKILL.md' },
     tickets: { type: 'array', items: { type: 'string' }, description: 'open ticket paths, blockers first' },
+    baselineTypeErrors: { type: 'array', items: { type: 'string' }, description: 'typecheck errors already on HEAD, as "<file>: <code> <message>" without line numbers' },
+    baselineFailures: { type: 'array', items: { type: 'string' }, description: 'tests already failing on HEAD, as "<file or class>: <test name>"' },
     error: { type: 'string' },
   },
   required: ['branch', 'tickets'],
@@ -40,6 +42,7 @@ const RESULT_SCHEMA = {
   properties: {
     outcome: { type: 'string', enum: ['done', 'plan_flaw', 'failed'] },
     summary: { type: 'string' },
+    review: { type: 'string', description: 'one-line summary of the ticket /code-review: what was found, what was fixed' },
     commits: { type: 'array', items: { type: 'string' } },
     flaw: { type: 'string', description: 'plan_flaw/failed: what is wrong and which decision needs replanning' },
   },
@@ -91,24 +94,31 @@ ${args?.base
    Otherwise leave "base" empty and return git log --oneline <baseBranch>..HEAD in "commitsAhead".`}
    Return "base" as a full SHA.
 7. Read every file in ${dir}/issues/. Return the paths of tickets whose Status is not "done", ordered so every ticket comes after all tickets in its "Blocked by" line.
-8. Baseline check, only if "tickets" is non-empty: on the current HEAD run the typecheck (if any), then the full suite. Do not fix anything. If either fails, set "error" to "baseline red: <command>" followed by the first 50 lines of its relevant failure output.
+8. Baseline, only if "tickets" is non-empty: on the current HEAD run the typecheck (if any), then the full suite. Do not fix anything. Errors and failing tests here are pre-existing and do NOT stop the run: return them in "baselineTypeErrors" and "baselineFailures" (empty lists when green). Only if a command cannot run at all (unknown command, missing env, crash before any test runs) set "error" to "baseline cannot run: <command>" followed by the first 50 lines of its output.
 If the branch cannot be prepared, set "error" and return an empty list.`,
   { label: 'setup', phase: 'Setup', schema: SETUP_SCHEMA, effort: 'low' },
 )
-if (setup.error) return { stopped: 'setup', error: setup.error }
+const baseline = { baselineTypeErrors: setup.baselineTypeErrors ?? [], baselineFailures: setup.baselineFailures ?? [] }
+if (setup.error) return { stopped: 'setup', error: setup.error, ...baseline }
 if (!setup.base) {
   return {
     stopped: 'setup',
     error: `"${setup.branch}" already has commits ahead of ${setup.baseBranch}, so the base commit is ambiguous. Re-run with args.base = the commit before the first ticket.`,
     commitsAhead: setup.commitsAhead,
+    ...baseline,
   }
 }
 log(`skill ${setup.implementSkillPath}, branch ${setup.branch}, base ${setup.base}, ${setup.tickets.length} open ticket(s): ${setup.tickets.join(', ')}`)
 log(`typecheck: ${setup.typecheck || '(none)'} | testOne: ${setup.testOne} | testAll: ${setup.testAll}`)
+if (baseline.baselineTypeErrors.length || baseline.baselineFailures.length) {
+  log(`WARNING: already broken before any change (continuing anyway): ${baseline.baselineTypeErrors.length} typecheck error(s), ${baseline.baselineFailures.length} failing test(s): ${[...baseline.baselineTypeErrors, ...baseline.baselineFailures].join(' | ')}`)
+}
 
 const localFiles = setup.localFiles?.length ? setup.localFiles.join(', ') : '(none)'
 const commitRules = `atomic, repo commit rules, NO Co-Authored-By or any AI attribution line. Never stage, stash or revert the user's local files: ${localFiles}. Never push.`
 const typecheck = setup.typecheck || 'this stack has no separate typecheck; rely on the tests'
+const listOrNone = (items) => (items.length ? items.join('; ') : '(none)')
+const greenRule = `"Green" means no typecheck error and no failing test beyond these, which were already broken before any change: typecheck errors: ${listOrNone(baseline.baselineTypeErrors)}; failing tests: ${listOrNone(baseline.baselineFailures)}. Do not try to fix them (out of scope); if one gets fixed as a side effect, say so in your summary.`
 
 const reviewBranch = (label, phaseTitle) =>
   agent(
@@ -137,7 +147,8 @@ Repo specifics for that procedure:
 - Typecheck: ${typecheck}.
 - Single test: ${setup.testOne} (replace <test>). Full suite: ${setup.testAll}.
 - Seams: the spec's Testing Decisions.
-- /code-review: the fixed point is the HEAD before you started this ticket; the spec is ${dir}/spec.md and the ticket ${ticket} (there is no docs/agents/issue-tracker.md, do not ask for it).
+- ${greenRule}
+- /code-review: the fixed point is the HEAD before you started this ticket; the spec is ${dir}/spec.md and the ticket ${ticket} (there is no docs/agents/issue-tracker.md, do not ask for it). Before committing, fix only its obvious findings (a requirement missing or wrong per a clear spec/ticket line with a local fix, or a breach of a documented repo rule); leave the rest. Summarize found/fixed in "review".
 - Commit: stage only files you changed for this ticket; ${commitRules}
 After that, set the ticket's Status line to "done" and tick its acceptance criteria (the .scratch file stays uncommitted).
 
@@ -148,13 +159,13 @@ If during step 2 you discover the plan is flawed (same meaning as above), stop, 
   const last = results[results.length - 1]
   log(`${ticket}: ${last.outcome}`)
   if (last.outcome !== 'done') {
-    return { stopped: ticket, reason: last.outcome, flaw: last.flaw, results }
+    return { stopped: ticket, reason: last.outcome, flaw: last.flaw, results, ...baseline }
   }
 }
 
 phase('Review')
 const review = await reviewBranch('review', 'Review')
-if (!review) return { stopped: 'review', results, error: 'review agent died or was skipped' }
+if (!review) return { stopped: 'review', results, error: 'review agent died or was skipped', ...baseline }
 
 phase('Fix')
 const fixes = await agent(
@@ -169,13 +180,13 @@ Obvious means one of:
 - a Spec finding that a requirement is missing or wrong, backed by a clear spec line, and the fix stays local
 - a Standards finding that breaks a documented repo rule
 Skip, with the reason: baseline smells / judgement calls, scope creep (removing it is the user's call), anything that needs a decision the spec does not make, anything touching many files. When unsure, skip.
-For each fix, one at a time: make the change, run the typecheck (${typecheck}) and the full suite (${setup.testAll}). Green: commit it alone (${commitRules}). Red: revert only that change and mark it skipped with the failure.
+For each fix, one at a time: make the change, run the typecheck (${typecheck}) and the full suite (${setup.testAll}). ${greenRule} Green: commit it alone (${commitRules}). Red: revert only that change and mark it skipped with the failure.
 Return every finding in exactly one of "fixed" (with its commit SHA) or "skipped".`,
   { label: 'fix', phase: 'Fix', schema: FIX_SCHEMA },
 )
-if (!fixes) return { stopped: 'fix', results, review, error: 'fix agent died or was skipped' }
+if (!fixes) return { stopped: 'fix', results, review, error: 'fix agent died or was skipped', ...baseline }
 log(`fixed ${fixes.fixed.length}, skipped ${fixes.skipped.length}`)
 
 phase('Re-review')
 const finalReview = fixes.fixed.length ? await reviewBranch('re-review', 'Re-review') : review
-return { stopped: null, results, review, fixes, finalReview: finalReview ?? { summary: 're-review agent died or was skipped' } }
+return { stopped: null, ...baseline, results, review, fixes, finalReview: finalReview ?? { summary: 're-review agent died or was skipped' } }
