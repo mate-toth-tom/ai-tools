@@ -19,6 +19,8 @@ Run these from the project directory that should get the workflow or skill. That
 | `ati <name>` | copy it into `./.claude/workflows/` or `./.claude/skills/`; if a different version is already there, show a diff and ask before overwriting |
 | `ati rm <name>` | remove it; ask first if it was edited locally |
 | `ati plugins` | install `ponytail` and `mattpocock-skills` for this project only (`claude plugin install --scope local`, lands in `.claude/settings.local.json`) |
+| `ati mcp playwright` | add the Playwright MCP server for this project only, using the Brave flatpak since Chromium isn't installed |
+| `ati mcp angular` | add the Angular CLI MCP server (`angular-cli`) for this project only |
 
 `ati` copies files rather than symlinking them, so the result is safe to commit. Edit the workflow here, then re-run `ati <workflow>` in each project to update it.
 

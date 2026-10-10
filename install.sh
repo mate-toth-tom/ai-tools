@@ -6,6 +6,7 @@ set -euo pipefail
 
 tools_dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 plugins=(ponytail@ponytail mattpocock-skills@claude-plugins-official)
+brave=/var/lib/flatpak/app/com.brave.Browser/current/active/files/brave/brave
 
 if [[ "${1:-}" == "--link" ]]; then
   mkdir -p ~/.local/bin
@@ -21,6 +22,7 @@ usage:
   ati <name>      install it into ./.claude/workflows/ or ./.claude/skills/ (diff + confirm before overwriting)
   ati rm <name>   remove it (confirm if locally modified)
   ati plugins     install ponytail + mattpocock-skills for this project only (local scope)
+  ati mcp <name>  add an MCP server for this project only (local scope): playwright (Brave), angular
   ati --link      make "ati" available globally via ~/.local/bin
 EOF
   exit 0
@@ -30,6 +32,15 @@ if [[ "$1" == "plugins" ]]; then
   for plugin in "${plugins[@]}"; do
     claude plugin install "$plugin" --scope local
   done
+  exit 0
+fi
+
+if [[ "$1" == "mcp" ]]; then
+  case "${2:-}" in
+    playwright) claude mcp add --scope local playwright -- npx -y @playwright/mcp@latest --executable-path "$brave" ;;
+    angular) claude mcp add --scope local angular-cli -- npx -y @angular/cli mcp ;;
+    *) echo "usage: ati mcp playwright|angular" >&2; exit 1 ;;
+  esac
   exit 0
 fi
 
