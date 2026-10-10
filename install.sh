@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install an ai-tools workflow into ./.claude/workflows/ of the current directory.
+# Install an ai-tools workflow or skill into ./.claude/ of the current directory.
 #   ./install.sh --link   one-time: make "ati" available globally via ~/.local/bin
 #   ati                   help
 set -euo pipefail
@@ -16,9 +16,9 @@ fi
 if [[ -z "${1:-}" || "$1" == "-h" || "$1" == "--help" ]]; then
   cat <<'EOF'
 usage:
-  ati ls          list available workflows
-  ati <workflow>  install it into ./.claude/workflows/ (diff + confirm before overwriting)
-  ati rm <workflow>  remove it from ./.claude/workflows/ (confirm if locally modified)
+  ati ls          list available workflows and skills
+  ati <name>      install it into ./.claude/workflows/ or ./.claude/skills/ (diff + confirm before overwriting)
+  ati rm <name>   remove it (confirm if locally modified)
   ati --link      make "ati" available globally via ~/.local/bin
 EOF
   exit 0
@@ -27,42 +27,55 @@ fi
 if [[ "$1" == "ls" ]]; then
   for f in "$tools_dir"/*/; do
     name="$(basename "$f")"
-    [[ -f "$f/$name.js" ]] && echo "  $name"
+    [[ -f "$f/$name.js" ]] && echo "  $name (workflow)"
+    [[ -f "$f/SKILL.md" ]] && echo "  $name (skill)"
   done
   exit 0
 fi
 
+resolve() {
+  name="$1"
+  if [[ -f "$tools_dir/$name/$name.js" ]]; then
+    src="$tools_dir/$name/$name.js"
+    dest=".claude/workflows/$name.js"
+  elif [[ -f "$tools_dir/$name/SKILL.md" ]]; then
+    src="$tools_dir/$name"
+    dest=".claude/skills/$name"
+  else
+    echo "no workflow or skill '$name' in $tools_dir" >&2
+    exit 1
+  fi
+}
+
+same() { diff -rq "$1" "$2" >/dev/null 2>&1; }
+
 if [[ "$1" == "rm" ]]; then
-  [[ -n "${2:-}" ]] || { echo "usage: ati rm <workflow>" >&2; exit 1; }
-  name="$2"
-  src="$tools_dir/$name/$name.js"
-  dest=".claude/workflows/$name.js"
-  [[ -f "$dest" ]] || { echo "$dest not installed" >&2; exit 1; }
-  if ! cmp -s "$src" "$dest"; then
-    diff -u "$src" "$dest" || true
+  [[ -n "${2:-}" ]] || { echo "usage: ati rm <name>" >&2; exit 1; }
+  resolve "$2"
+  [[ -e "$dest" ]] || { echo "$dest not installed" >&2; exit 1; }
+  if ! same "$src" "$dest"; then
+    diff -ru "$src" "$dest" || true
     read -rp "$dest differs from ai-tools, remove anyway? [y/N] " answer
     [[ "$answer" == [yY] ]] || { echo "skipped"; exit 0; }
   fi
-  rm "$dest"
+  rm -r "$dest"
   echo "removed $dest"
   exit 0
 fi
 
-name="$1"
-src="$tools_dir/$name/$name.js"
-dest=".claude/workflows/$name.js"
-[[ -f "$src" ]] || { echo "no workflow '$name' (expected $src)" >&2; exit 1; }
+resolve "$1"
 
-if [[ -f "$dest" ]]; then
-  if cmp -s "$src" "$dest"; then
+if [[ -e "$dest" ]]; then
+  if same "$src" "$dest"; then
     echo "$dest is up to date"
     exit 0
   fi
-  diff -u "$dest" "$src" || true
+  diff -ru "$dest" "$src" || true
   read -rp "overwrite $dest? [y/N] " answer
   [[ "$answer" == [yY] ]] || { echo "skipped"; exit 0; }
 fi
 
-mkdir -p .claude/workflows
-cp "$src" "$dest"
+mkdir -p "$(dirname "$dest")"
+rm -rf "$dest"
+cp -r "$src" "$dest"
 echo "installed $dest"
