@@ -5,6 +5,7 @@
 set -euo pipefail
 
 tools_dir="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
+plugins=(ponytail@ponytail mattpocock-skills@claude-plugins-official)
 
 if [[ "${1:-}" == "--link" ]]; then
   mkdir -p ~/.local/bin
@@ -19,8 +20,16 @@ usage:
   ati ls          list available workflows and skills
   ati <name>      install it into ./.claude/workflows/ or ./.claude/skills/ (diff + confirm before overwriting)
   ati rm <name>   remove it (confirm if locally modified)
+  ati plugins     install ponytail + mattpocock-skills for this project only (local scope)
   ati --link      make "ati" available globally via ~/.local/bin
 EOF
+  exit 0
+fi
+
+if [[ "$1" == "plugins" ]]; then
+  for plugin in "${plugins[@]}"; do
+    claude plugin install "$plugin" --scope local
+  done
   exit 0
 fi
 

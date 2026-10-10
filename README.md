@@ -18,6 +18,7 @@ Run these from the project directory that should get the workflow or skill. That
 | `ati ls` | list available workflows and skills |
 | `ati <name>` | copy it into `./.claude/workflows/` or `./.claude/skills/`; if a different version is already there, show a diff and ask before overwriting |
 | `ati rm <name>` | remove it; ask first if it was edited locally |
+| `ati plugins` | install `ponytail` and `mattpocock-skills` for this project only (`claude plugin install --scope local`, lands in `.claude/settings.local.json`) |
 
 `ati` copies files rather than symlinking them, so the result is safe to commit. Edit the workflow here, then re-run `ati <workflow>` in each project to update it.
 
