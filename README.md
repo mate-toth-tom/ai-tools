@@ -1,6 +1,6 @@
 # ai-tools
 
-Claude Code workflows, plus `ati`, a small installer that copies them into projects.
+Claude Code workflows and skills, plus `ati`, a small installer that copies them into projects.
 
 ## ati
 
@@ -10,18 +10,18 @@ One-time setup, which links `ati` into `~/.local/bin`:
 ./install.sh --link
 ```
 
-Run these from the project directory that should get the workflow. That's the directory holding its `.claude/`, which may be a subfolder of the git repo.
+Run these from the project directory that should get the workflow or skill. That's the directory holding its `.claude/`, which may be a subfolder of the git repo.
 
 | Command | What it does |
 |---|---|
 | `ati` | help |
-| `ati ls` | list available workflows |
-| `ati <workflow>` | copy it into `./.claude/workflows/`; if a different version is already there, show a diff and ask before overwriting |
-| `ati rm <workflow>` | remove it from `./.claude/workflows/`; ask first if it was edited locally |
+| `ati ls` | list available workflows and skills |
+| `ati <name>` | copy it into `./.claude/workflows/` or `./.claude/skills/`; if a different version is already there, show a diff and ask before overwriting |
+| `ati rm <name>` | remove it; ask first if it was edited locally |
 
 `ati` copies files rather than symlinking them, so the result is safe to commit. Edit the workflow here, then re-run `ati <workflow>` in each project to update it.
 
-To add a workflow, create `<name>/<name>.js`; `ati ls` picks it up.
+To add a workflow, create `<name>/<name>.js`; to add a skill, create `<name>/SKILL.md`. `ati ls` picks up both.
 
 ## Workflows
 
@@ -59,3 +59,10 @@ Result: `baselineTypeErrors`, `baselineFailures` (also on early stops), `results
 - a ticket returns `plan_flaw` (replan, then re-run; tickets marked done are skipped) or `failed`
 
 It never pushes, and never adds AI attribution to commits.
+
+## Skills
+
+Copied from the `in-progress` folder of mattpocock-skills (v1.2.3) and renamed with a `beta-` prefix.
+
+- **beta-retro**: retrospective on a coding session; suggests changes to the agent's environment. Only runs when you invoke it. Calls `writing-for-agents`, so the plugin needs to be installed.
+- **beta-pr**: template for PR bodies (summary visual, before/after evidence, merge danger).
