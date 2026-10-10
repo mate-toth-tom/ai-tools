@@ -93,7 +93,7 @@ ${args?.base
     : `   If you created "${branch}" in step 4, or git rev-list --count <baseBranch>..HEAD is 0, use the current HEAD.
    Otherwise leave "base" empty and return git log --oneline <baseBranch>..HEAD in "commitsAhead".`}
    Return "base" as a full SHA.
-7. Read every file in ${dir}/issues/. Return the paths of tickets whose Status is not "done", ordered so every ticket comes after all tickets in its "Blocked by" line.
+7. Read every file in ${dir}/issues/. Return the paths of tickets whose Status is not "done" ("blocked" tickets count as open: retry them), ordered so every ticket comes after all tickets in its "Blocked by" line.
 8. Baseline, only if "tickets" is non-empty: on the current HEAD run the typecheck (if any), then the full suite. Do not fix anything. Errors and failing tests here are pre-existing and do NOT stop the run: return them in "baselineTypeErrors" and "baselineFailures" (empty lists when green). Only if a command cannot run at all (unknown command, missing env, crash before any test runs) set "error" to "baseline cannot run: <command>" followed by the first 50 lines of its output.
 If the branch cannot be prepared, set "error" and return an empty list.`,
   { label: 'setup', phase: 'Setup', schema: SETUP_SCHEMA, effort: 'low' },
@@ -150,9 +150,10 @@ Repo specifics for that procedure:
 - ${greenRule}
 - /code-review: the fixed point is the HEAD before you started this ticket; the spec is ${dir}/spec.md and the ticket ${ticket} (there is no docs/agents/issue-tracker.md, do not ask for it). Before committing, fix only its obvious findings (a requirement missing or wrong per a clear spec/ticket line with a local fix, or a breach of a documented repo rule); leave the rest. Summarize found/fixed in "review".
 - Commit: stage only files you changed for this ticket; ${commitRules}
-After that, set the ticket's Status line to "done" and tick its acceptance criteria (the .scratch file stays uncommitted).
+After that, set the ticket's Status line to "done", remove any "**Blocked because:**" line, and tick its acceptance criteria (the .scratch file stays uncommitted).
 
-If during step 2 you discover the plan is flawed (same meaning as above), stop, leave the partial work uncommitted, and return "plan_flaw". If you are blocked for any other reason (tests you cannot make pass, broken build), return "failed" with the details.`,
+If during step 2 you discover the plan is flawed (same meaning as above), stop, leave the partial work uncommitted, and return "plan_flaw". If you are blocked for any other reason (tests you cannot make pass, broken build), return "failed" with the details.
+Before returning "plan_flaw" or "failed", set the ticket's Status line to "blocked" and add a line right below it: "**Blocked because:** <the flaw or failure, one sentence>" (replace any existing one; the .scratch file stays uncommitted).`,
     { label: ticket.split('/').pop(), phase: 'Implement', schema: RESULT_SCHEMA },
   )
   results.push({ ticket, ...(result ?? { outcome: 'failed', summary: 'agent died or was skipped' }) })
