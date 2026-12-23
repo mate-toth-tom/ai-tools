@@ -88,7 +88,9 @@ Copied from the `in-progress` folder of mattpocock-skills (v1.2.3) and renamed w
 - **beta-retro**: retrospective on a coding session; suggests changes to the agent's environment. Only runs when you invoke it. Calls `writing-for-agents`, so the plugin needs to be installed.
 - **beta-pr**: template for PR bodies (summary visual, before/after evidence, merge danger).
 
-## Third-party licenses
+## License
+
+[MIT](LICENSE), except the third-party parts:
 
 - `beta-retro` and `beta-pr`: modified copies from [mattpocock/skills](https://github.com/mattpocock/skills), [MIT](licenses/mattpocock-skills-MIT.txt)
 - "The shape of the change" in `beta-pr`: adapted from `show-me` in [humanlayer/humanlayer](https://github.com/humanlayer/humanlayer), [Apache-2.0](licenses/humanlayer-Apache-2.0.txt)
