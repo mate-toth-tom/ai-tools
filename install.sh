@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install an ai-tools workflow or skill into ./.claude/ of the current directory.
+# Install ai-tools workflows, skills and agent docs into the current directory.
 #   ./install.sh --link   one-time: make "ati" available globally via ~/.local/bin
 #   ati                   help
 set -euo pipefail
@@ -21,6 +21,9 @@ usage:
   ati ls          list available workflows and skills
   ati <name>      install it into ./.claude/workflows/ or ./.claude/skills/ (diff + confirm before overwriting)
   ati rm <name>   remove it (confirm if locally modified)
+  ati docs [stack...]
+                  install shared agent docs into ./docs/ and create a starter AGENTS.md + CLAUDE.md if missing
+                  stacks: frontend, backend, angular (+ frontend), spring (+ backend), nest (+ backend)
   ati plugins     install ponytail + mattpocock-skills for this project only (local scope)
   ati mcp <name>  add an MCP server for this project only (local scope): playwright (Brave), angular
   ati --link      make "ati" available globally via ~/.local/bin
@@ -69,6 +72,76 @@ resolve() {
 
 same() { diff -rq "$1" "$2" >/dev/null 2>&1; }
 
+install_copy() {
+  local src="$1" dest="$2" answer
+  if [[ -e "$dest" ]]; then
+    if same "$src" "$dest"; then
+      echo "$dest is up to date"
+      return
+    fi
+    diff -ru "$dest" "$src" || true
+    read -rp "overwrite $dest? [y/N] " answer
+    [[ "$answer" == [yY] ]] || { echo "skipped $dest"; return; }
+  fi
+  mkdir -p "$(dirname "$dest")"
+  rm -rf "$dest"
+  cp -r "$src" "$dest"
+  echo "installed $dest"
+}
+
+doc_link() {
+  case "$1" in
+    coding-style) echo "- Before writing or reviewing any code: [docs/coding-style.md](docs/coding-style.md)" ;;
+    testing) echo "- Before writing or changing tests: [docs/testing.md](docs/testing.md)" ;;
+    *) echo "- Before touching ${1%-coding-style} code or its tests: [docs/$1.md](docs/$1.md)" ;;
+  esac
+}
+
+install_docs() {
+  local stack doc links="" missing="" template
+  local -A wanted=()
+  for stack in "$@"; do
+    case "$stack" in
+      frontend|backend) ;;
+      angular) wanted[frontend]=1 ;;
+      spring|nest) wanted[backend]=1 ;;
+      *) echo "unknown stack '$stack' (frontend, backend, angular, spring, nest)" >&2; exit 1 ;;
+    esac
+    wanted[$stack]=1
+  done
+
+  local docs=(coding-style testing)
+  for stack in frontend angular backend spring nest; do
+    [[ -n "${wanted[$stack]:-}" ]] && docs+=("$stack-coding-style")
+  done
+
+  for doc in "${docs[@]}"; do
+    install_copy "$tools_dir/docs/$doc.md" "docs/$doc.md"
+    links+="$(doc_link "$doc")"$'\n'
+    grep -qsF "docs/$doc.md" AGENTS.md || missing+="$(doc_link "$doc")"$'\n'
+  done
+
+  if [[ ! -e AGENTS.md ]]; then
+    template="$(<"$tools_dir/docs/AGENTS.template.md")"
+    printf '%s\n' "${template/'{{DOC_LINKS}}'/"${links%$'\n'}"}" > AGENTS.md
+    echo "created AGENTS.md; fill in the <placeholders>"
+  elif [[ -n "$missing" ]]; then
+    printf 'AGENTS.md left untouched; add these links to it:\n%s' "$missing"
+  fi
+
+  if [[ ! -e CLAUDE.md ]]; then
+    echo "@AGENTS.md" > CLAUDE.md
+    echo "created CLAUDE.md"
+  elif ! [[ CLAUDE.md -ef AGENTS.md ]] && ! grep -qE '@(\./)?AGENTS\.md' CLAUDE.md; then
+    echo "CLAUDE.md left untouched; add this line so Claude loads AGENTS.md: @AGENTS.md"
+  fi
+}
+
+if [[ "$1" == "docs" ]]; then
+  install_docs "${@:2}"
+  exit 0
+fi
+
 if [[ "$1" == "rm" ]]; then
   [[ -n "${2:-}" ]] || { echo "usage: ati rm <name>" >&2; exit 1; }
   resolve "$2"
@@ -84,18 +157,4 @@ if [[ "$1" == "rm" ]]; then
 fi
 
 resolve "$1"
-
-if [[ -e "$dest" ]]; then
-  if same "$src" "$dest"; then
-    echo "$dest is up to date"
-    exit 0
-  fi
-  diff -ru "$dest" "$src" || true
-  read -rp "overwrite $dest? [y/N] " answer
-  [[ "$answer" == [yY] ]] || { echo "skipped"; exit 0; }
-fi
-
-mkdir -p "$(dirname "$dest")"
-rm -rf "$dest"
-cp -r "$src" "$dest"
-echo "installed $dest"
+install_copy "$src" "$dest"
