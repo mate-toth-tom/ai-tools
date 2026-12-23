@@ -16,5 +16,6 @@ Older code may predate these rules; apply them to new and touched code.
 ## Testing
 
 - Default to plain JUnit + Mockito, no Spring context
+- Mock external collaborators (database, devices, remote APIs); keep real in-memory state real
 - Start a Spring context (`@WebMvcTest`, `@SpringBootTest`) only to test the wiring itself: routing, validation, security, config
 - Time: `Clock.fixed(...)`

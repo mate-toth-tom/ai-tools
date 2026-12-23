@@ -66,3 +66,4 @@ On top of [frontend-coding-style.md](frontend-coding-style.md).
 
 - Effects: change the signal, call `TestBed.tick()`, assert the side effect
 - HTTP via `HttpTestingController` (`provideHttpClientTesting`); no hand-written `HttpClient` mocks
+- Timers: `vi.useFakeTimers()`
